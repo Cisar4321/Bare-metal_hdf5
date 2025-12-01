@@ -1,0 +1,112 @@
+#include "xil_printf.h"
+#include "xsdps.h"
+#include "xparameters.h"
+#include "ff.h"
+
+#define XPAR_XSDPS_0_DEVICE_ID 0
+#define SD_DEVICE_ID XPAR_XSDPS_0_DEVICE_ID
+
+static FATFS FatFs;
+static XSdPs SdInstance;
+
+// =======================
+// Inicialización del controlador SDIO físico
+// =======================
+int init_sd_hw(void) {
+    XSdPs_Config *Config;
+    int Status;
+
+    xil_printf("Inicializando hardware SD...\r\n");
+
+    Config = XSdPs_LookupConfig(SD_DEVICE_ID);
+    if (Config == NULL) {
+        xil_printf("Error: No se encontró configuración del controlador SD.\r\n");
+        return XST_FAILURE;
+    }
+
+    Status = XSdPs_CfgInitialize(&SdInstance, Config, Config->BaseAddress);
+    if (Status != XST_SUCCESS) {
+        xil_printf("Error en XSdPs_CfgInitialize (Status=%d)\r\n", Status);
+        return Status;
+    }
+
+    Status = XSdPs_CardInitialize(&SdInstance);
+    if (Status != XST_SUCCESS) {
+        xil_printf("Error en XSdPs_CardInitialize (Status=%d)\r\n", Status);
+        return Status;
+    }
+
+    xil_printf("✅ SD inicializada correctamente a nivel hardware.\r\n");
+    return XST_SUCCESS;
+}
+
+// =======================
+// Formatear y montar SD (FAT32)
+// =======================
+void format_and_mount_sd(void) {
+    FRESULT res;
+    MKFS_PARM opt = {
+        .fmt = FM_FAT32,   // Forzar FAT32
+        .n_fat = 1,
+        .align = 0,
+        .n_root = 512,
+        .au_size = 0
+    };
+    BYTE work[4096];  // Buffer de trabajo para formateo
+
+    // Asegurar que el hardware esté listo
+    if (init_sd_hw() != XST_SUCCESS) {
+        xil_printf("❌ No se pudo inicializar hardware SD.\r\n");
+        return;
+    }
+
+    // Desmontar cualquier sistema anterior
+    f_mount(NULL, "0:/", 0);
+
+    xil_printf("\r\n==== Iniciando formateo FAT32 ====\r\n");
+    res = f_mkfs("0:/", &opt, work, sizeof(work));
+    xil_printf("Resultado f_mkfs: %d\r\n", res);
+
+    if (res == FR_OK) {
+        xil_printf("✅ Formateo completado exitosamente.\r\n");
+
+        // Montar sistema recién creado
+        res = f_mount(&FatFs, "0:/", 1);
+        xil_printf("Resultado f_mount: %d\r\n", res);
+
+        if (res == FR_OK) {
+            xil_printf("✅ SD montada correctamente.\r\n");
+
+            // Crear archivo de prueba
+            FIL file;
+            UINT written;
+            res = f_open(&file, "0:/test.txt", FA_CREATE_ALWAYS | FA_WRITE);
+            if (res == FR_OK) {
+                const char *msg = "SD formateada y funcionando desde Zybo Z7-20!\r\n";
+                f_write(&file, msg, strlen(msg), &written);
+                f_close(&file);
+                xil_printf("Archivo de prueba creado correctamente (%u bytes escritos)\r\n", written);
+            } else {
+                xil_printf("Error al crear archivo de prueba (%d)\r\n", res);
+            }
+        } else {
+            xil_printf("❌ Error al montar SD después del formateo.\r\n");
+        }
+    } else {
+        xil_printf("❌ Error durante el formateo (código=%d)\r\n", res);
+    }
+
+    // Desmontar al final
+    f_mount(NULL, "0:/", 0);
+    xil_printf("SD desmontada.\r\n");
+}
+
+int main(void) {
+    xil_printf("\r\n===== Formateo SD en Zybo Z7-20 =====\r\n");
+
+    format_and_mount_sd();
+
+    xil_printf("\r\nProceso finalizado.\r\n");
+    while (1);
+    return 0;
+}

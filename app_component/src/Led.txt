@@ -1,0 +1,34 @@
+#include "xgpiops.h"
+#include "xparameters.h"
+#include "sleep.h"
+#include "sim_fft.c"
+
+#define GPIO_DEVICE_ID  0   // porque hay solo 1 instancia: XPAR_XGPIOPS_NUM_INSTANCES = 1
+#define LED4_MIO        7   // LD4 está en MIO7
+
+int main() {
+    XGpioPs_Config *ConfigPtr;
+    XGpioPs Gpio;
+
+    ConfigPtr = XGpioPs_LookupConfig(GPIO_DEVICE_ID);
+    XGpioPs_CfgInitialize(&Gpio, ConfigPtr, ConfigPtr->BaseAddr);
+
+    XGpioPs_SetDirectionPin(&Gpio, LED4_MIO, 1);
+    XGpioPs_SetOutputEnablePin(&Gpio, LED4_MIO, 1);
+
+    usleep(50000);
+    sim_fft_data();
+    usleep(50000);
+    read_fft_data();
+
+
+    while (1) {
+        XGpioPs_WritePin(&Gpio, LED4_MIO, 1);  // Encender LED
+        usleep(50000);
+
+        XGpioPs_WritePin(&Gpio, LED4_MIO, 0);  // Apagar LED
+        usleep(500000);
+
+
+    }
+}
